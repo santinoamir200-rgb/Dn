@@ -1,0 +1,36 @@
+name: Build HaxCup PS3 (rapido)
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    container: flipacholas/ps3devextra:latest
+    env:
+      PS3DEV: /usr/local/ps3dev
+      PSL1GHT: /usr/local/ps3dev
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir el zip
+        run: |
+          ZIP=$(ls *.zip | head -n 1); echo "Usando: $ZIP"
+          mkdir -p work
+          (command -v unzip >/dev/null 2>&1 || (apt-get update && apt-get install -y unzip)) 
+          unzip -q "$ZIP" -d work || python3 -m zipfile -e "$ZIP" work
+          S=$(find work -name Makefile | head -n 1)
+          echo "PROJ=$(dirname "$S")" >> $GITHUB_ENV
+      - name: Parchar Makefile
+        run: |
+          cd "$PROJ"
+          sed -i 's#^export INCLUDES := .*#& -I$(PSL1GHT)/ppu/include -I$(PORTLIBS)/include#' Makefile
+          sed -i 's#^export LIBPATHS := .*#export LIBPATHS := -L$(PSL1GHT)/ppu/lib -L$(PORTLIBS)/lib#' Makefile
+      - name: Compilar PKG
+        run: |
+          export PATH=$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin
+          cd "$PROJ" && make pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HaxCup-PS3-pkg
+          path: |
+            ${{ env.PROJ }}/*.pkg
+            ${{ env.PROJ }}/*.self
