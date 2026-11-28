@@ -1,0 +1,36 @@
+name: Build HaxCup PS3 (rapido)
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir el zip
+        run: |
+          ZIP=$(ls *.zip | head -n 1); echo "Usando: $ZIP"
+          mkdir -p work && unzip -q "$ZIP" -d work
+          S=$(find work -name Makefile | head -n 1)
+          echo "PROJ=$(dirname "$S")" >> $GITHUB_ENV
+      - name: Parchar para el PSL1GHT viejo
+        run: |
+          cd "$PROJ"
+          sed -i 's#^export INCLUDES := .*#& -I$(PSL1GHT)/ppu/include -I$(PORTLIBS)/include#' Makefile
+          sed -i 's#^export LIBPATHS := .*#export LIBPATHS := -L$(PSL1GHT)/ppu/lib -L$(PORTLIBS)/lib#' Makefile
+          sed -i 's#rsxInit(&ctx, CB_SIZE, HOST_SIZE, host); if (!ctx) return -1;#ctx = rsxInit(CB_SIZE, HOST_SIZE, host); if (!ctx) return -1;#' source/main.c
+          grep -n "rsxInit" source/main.c
+      - name: Compilar PKG (en la imagen de PS3)
+        run: |
+          chmod -R a+rwX "$PWD/$PROJ"
+          docker run --rm -v "$PWD/$PROJ":/proj -w /proj \
+            -e PS3DEV=/usr/local/ps3dev -e PSL1GHT=/usr/local/ps3dev \
+            flipacholas/ps3devextra:latest bash -c '
+              export PATH=$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin
+              make pkg LD=ppu-gcc'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HaxCup-PS3-pkg
+          path: |
+            ${{ env.PROJ }}/*.pkg
+            ${{ env.PROJ }}/*.self
